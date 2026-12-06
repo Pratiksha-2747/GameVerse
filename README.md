@@ -70,6 +70,8 @@ using this project in any deployed environment.
 | `npm run db:up`       | Start PostgreSQL in Docker                        |
 | `npm run db:down`     | Stop PostgreSQL in Docker                         |
 | `npm run db:generate` | Generate the Prisma client                        |
+| `npm run db:migrate`  | Create and apply Prisma migrations                |
+| `npm run db:seed`     | Seed the four starter games                       |
 
 ## Folder structure
 

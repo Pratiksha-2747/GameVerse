@@ -6,6 +6,9 @@
     "client",
     "server"
   ],
+  "prisma": {
+    "seed": "tsx server/prisma/seed.ts"
+  },
   "scripts": {
     "dev": "concurrently -k -n client,server -c cyan,magenta \"npm run dev:client\" \"npm run dev:server\"",
     "dev:client": "npm run dev --workspace client",
@@ -16,7 +19,9 @@
     "test": "npm run test --workspace client && npm run test --workspace server",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "db:generate": "prisma generate --schema server/prisma/schema.prisma"
+    "db:generate": "prisma generate --schema server/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
