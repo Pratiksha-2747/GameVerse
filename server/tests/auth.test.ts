@@ -1,7 +1,8 @@
 import jwt from "jsonwebtoken";
+import express from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NextFunction, Request, Response } from "express";
+import type { ErrorRequestHandler } from "express";
 import { app } from "../src/app.js";
 import { env } from "../src/config/env.js";
 import { requireRole } from "../src/middlewares/requireRole.js";
@@ -15,6 +16,7 @@ import { prisma } from "../src/utils/prisma.js";
 import { accessCookieName, refreshCookieName } from "../src/utils/cookies.js";
 import { signAccessToken } from "../src/utils/tokens.js";
 import { signRefreshToken } from "../src/utils/tokens.js";
+import { AppError } from "../src/utils/AppError.js";
 
 const createdUser = {
   id: "user-123",
@@ -28,6 +30,42 @@ const createdUser = {
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 };
+
+function getSetCookies(response: { headers: { "set-cookie"?: string | string[] } }): string {
+  const cookies = response.headers["set-cookie"];
+  return Array.isArray(cookies) ? cookies.join(";") : (cookies ?? "");
+}
+
+function createRoleApp(role: "PLAYER" | "ADMIN") {
+  const roleApp = express();
+  roleApp.use((request, _response, next) => {
+    request.user = {
+      id: createdUser.id,
+      username: createdUser.username,
+      email: createdUser.email,
+      role,
+      status: createdUser.status,
+      tokenVersion: createdUser.tokenVersion,
+      createdAt: createdUser.createdAt,
+    };
+    next();
+  });
+  roleApp.get("/", requireRole("ADMIN"), (_request, response) => {
+    response.json({ success: true });
+  });
+  const roleErrorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
+    if (error instanceof AppError) {
+      response.status(error.statusCode).json({
+        success: false,
+        error: { code: error.code, message: error.message },
+      });
+      return;
+    }
+    response.status(500).end();
+  };
+  roleApp.use(roleErrorHandler);
+  return roleApp;
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -100,8 +138,8 @@ describe("register", () => {
       role: "PLAYER",
     });
     expect(JSON.stringify(response.body)).not.toContain("passwordHash");
-    expect(response.headers["set-cookie"].join(";")).toContain(accessCookieName);
-    expect(response.headers["set-cookie"].join(";")).toContain(refreshCookieName);
+    expect(getSetCookies(response)).toContain(accessCookieName);
+    expect(getSetCookies(response)).toContain(refreshCookieName);
   });
 
   it("returns 409 for a duplicate username", async () => {
@@ -150,7 +188,7 @@ describe("login and me", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data.username).toBe("PlayerOne");
-    expect(response.headers["set-cookie"].join(";")).toContain(accessCookieName);
+    expect(getSetCookies(response)).toContain(accessCookieName);
   });
 
   it("rejects a wrong password with the generic credentials message", async () => {
@@ -249,8 +287,8 @@ describe("refresh", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    expect(response.headers["set-cookie"].join(";")).toContain(accessCookieName);
-    expect(response.headers["set-cookie"].join(";")).toContain(refreshCookieName);
+    expect(getSetCookies(response)).toContain(accessCookieName);
+    expect(getSetCookies(response)).toContain(refreshCookieName);
   });
 
   it("clears cookies when the refresh cookie is invalid", async () => {
@@ -260,7 +298,7 @@ describe("refresh", () => {
 
     expect(response.status).toBe(401);
     expect(response.body.error.code).toBe("UNAUTHORIZED");
-    expect(response.headers["set-cookie"].join(";")).toContain(refreshCookieName);
+    expect(getSetCookies(response)).toContain(refreshCookieName);
   });
 });
 
@@ -270,30 +308,18 @@ describe("logout and role middleware", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    const cookies = response.headers["set-cookie"].join(";");
+    const cookies = getSetCookies(response);
     expect(cookies).toContain(accessCookieName);
     expect(cookies).toContain(refreshCookieName);
   });
 
-  it("allows an allowed role and blocks a forbidden role", () => {
-    const adminOnly = requireRole("ADMIN");
-    const allowedNext = vi.fn();
-    adminOnly(
-      { user: { ...createdUser, role: "ADMIN" } } as Request,
-      {} as Response,
-      allowedNext as NextFunction,
-    );
-    expect(allowedNext).toHaveBeenCalledOnce();
+  it("allows an allowed role and blocks a forbidden role", async () => {
+    const allowed = await request(createRoleApp("ADMIN")).get("/");
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.success).toBe(true);
 
-    const blockedNext = vi.fn();
-    adminOnly(
-      { user: { ...createdUser, role: "PLAYER" } } as Request,
-      {} as Response,
-      blockedNext as NextFunction,
-    );
-    expect(blockedNext).toHaveBeenCalledOnce();
-    const error = blockedNext.mock.calls[0][0] as { statusCode: number; code: string };
-    expect(error.statusCode).toBe(403);
-    expect(error.code).toBe("FORBIDDEN");
+    const blocked = await request(createRoleApp("PLAYER")).get("/");
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe("FORBIDDEN");
   });
 });

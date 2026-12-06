@@ -18,6 +18,9 @@ describe("GET /api/games", () => {
         category: "TWO_PLAYER",
         minPlayers: 2,
         maxPlayers: 2,
+        isActive: true,
+        createdAt: new Date("2026-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ]);
 
