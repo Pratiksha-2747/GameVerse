@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { TokenExpiredError } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
 import { prisma } from "../utils/prisma.js";
 import { getAccessToken } from "../utils/cookies.js";
 import { verifyAccessToken } from "../utils/tokens.js";
@@ -36,7 +36,7 @@ export async function requireAuth(
     };
     next();
   } catch (error) {
-    if (error instanceof TokenExpiredError) {
+    if (error instanceof jwt.TokenExpiredError) {
       next(new AppError(401, "TOKEN_EXPIRED", "Access token expired"));
       return;
     }
